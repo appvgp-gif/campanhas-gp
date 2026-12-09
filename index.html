@@ -167,7 +167,7 @@ function rpc(fn, args){
   if(navigator.onLine===false) return Promise.reject(new Error('Sem internet. Verifique a conexão.'));
   var leitura = fn==='login' || (fn==='api' && RPC_LEITURA.indexOf(args[0])>=0);
   var tentar = function(n){
-    return rpc1(fn, args, leitura ? 15000 : 45000).catch(function(e){
+    return rpc1(fn, args, leitura ? (n===0 ? 10000 : 30000) : 45000).catch(function(e){
       var travou = e && e.name==='AbortError';
       var rede = /Failed to fetch|NetworkError|Load failed/i.test(e && e.message || '');
       if(leitura && n<2 && (travou||rede)) return tentar(n+1);
