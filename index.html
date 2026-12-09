@@ -154,12 +154,30 @@ function call(acao, dados, silencioso){
     throw new Error((r&&r.erro)||'Erro desconhecido.');
   }, function(e){ if(!silencioso) busy(false); throw e; });
 }
+var RPC_LEITURA=['login','carregar','itensCampanha','log','logout'];
+function rpc1(fn, args, ms){
+  var ctl = (typeof AbortController!=='undefined') ? new AbortController() : null;
+  var tm = ctl ? setTimeout(function(){ ctl.abort(); }, ms) : null;
+  return fetch(API_URL + (API_URL.indexOf('?')<0?'?':'&') + 't=' + Date.now(), { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}), redirect:'follow', cache:'no-store', signal: ctl?ctl.signal:undefined })
+    .then(function(resp){ if(tm) clearTimeout(tm); if(!resp.ok) throw new Error('Servidor respondeu '+resp.status+'.'); return resp.json(); },
+          function(e){ if(tm) clearTimeout(tm); throw e; });
+}
 function rpc(fn, args){
   if(!/^https:\/\//.test(API_URL)) return Promise.reject(new Error('App não configurado: falta colar a URL do Apps Script em API_URL (index.html).'));
   if(navigator.onLine===false) return Promise.reject(new Error('Sem internet. Verifique a conexão.'));
-  return fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({fn:fn, args:args}), redirect:'follow' })
-    .then(function(resp){ if(!resp.ok) throw new Error('Servidor respondeu '+resp.status+'.'); return resp.json(); })
-    .catch(function(e){ if(e instanceof SyntaxError) throw new Error('Resposta inválida do servidor. Confira se o App da Web foi implantado com acesso "Qualquer pessoa".'); if(/Failed to fetch|NetworkError|Load failed/i.test(e.message)) throw new Error('Não foi possível falar com o servidor. Verifique a internet e a URL do Apps Script.'); throw e; });
+  var leitura = fn==='login' || (fn==='api' && RPC_LEITURA.indexOf(args[0])>=0);
+  var tentar = function(n){
+    return rpc1(fn, args, leitura ? 15000 : 45000).catch(function(e){
+      var travou = e && e.name==='AbortError';
+      var rede = /Failed to fetch|NetworkError|Load failed/i.test(e && e.message || '');
+      if(leitura && n<2 && (travou||rede)) return tentar(n+1);
+      if(e instanceof SyntaxError) throw new Error('Resposta inválida do servidor. Confira se o App da Web foi implantado com acesso "Qualquer pessoa".');
+      if(travou) throw new Error('O servidor demorou para responder. Confira na tela se a ação foi feita e, se não, tente de novo.');
+      if(rede) throw new Error('Não foi possível falar com o servidor. Verifique a internet e tente de novo.');
+      throw e;
+    });
+  };
+  return tentar(0);
 }
 function erro(e){ toast(e.message||String(e), true); }
 
